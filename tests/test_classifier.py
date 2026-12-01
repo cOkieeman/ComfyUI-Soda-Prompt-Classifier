@@ -39,6 +39,17 @@ class PromptClassifierTests(unittest.TestCase):
         self.assertEqual(self.classify("nude lipstick, nude color dress")[0], "SFW")
         self.assertEqual(self.classify("nude lipstick, topless")[0], "NSFW")
 
+    def test_chinese_place_and_traffic_words(self):
+        for prompt in ("十字路口交通灯由红变绿", "城市入口交通指示牌", "巷口交警指挥车辆"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.classify(prompt), ("SFW", "general", False, ""))
+
+    def test_traffic_exception_only_skips_that_occurrence(self):
+        for prompt in ("十字路口交通灯，标签：口交", "口交通常归入此类"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.classify(prompt), ("NSFW", "explicit", True, "口交"))
+        self.assertEqual(self.classify("入口交通指示牌，裸体"), ("NSFW", "explicit", True, "裸体"))
+
     def test_custom_terms_and_full_width_characters(self):
         self.assertEqual(self.classify("bikini", "bikini，透视装")[0], "NSFW")
         self.assertEqual(self.classify("ＮＳＦＷ")[0], "NSFW")

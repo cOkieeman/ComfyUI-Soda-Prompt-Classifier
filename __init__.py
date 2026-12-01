@@ -23,6 +23,8 @@ NEGATION = re.compile(
     r"|(?:不要|没有|沒有|无|無|避免|禁止|不含|非)\s*)$"
 )
 NUDE_COLOR = re.compile(r"\s+(?:colou?r|shade|tone|palette|lipstick|makeup)\b")
+# 口 ends the location and 交 starts the traffic word in phrases like 路口交通灯.
+TRAFFIC_WORD_OVERLAP = re.compile(r"[路入出街巷道岔渡港门門]口交[通警管叉汇匯界]")
 
 
 def normalize(text):
@@ -46,6 +48,8 @@ def find_keywords(positive_prompt, extra_keywords=""):
             if NEGATION.search(prefix):
                 continue
             if keyword == "nude" and NUDE_COLOR.match(text[match.end():]):
+                continue
+            if keyword == "口交" and match.start() > 0 and TRAFFIC_WORD_OVERLAP.match(text, match.start() - 1):
                 continue
             matched.append(keyword)
             break
