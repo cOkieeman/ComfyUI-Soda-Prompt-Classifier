@@ -17,39 +17,53 @@ DEFAULT_KEYWORDS = (
     "自慰", "手淫", "射精", "精液", "色情",
 )
 
+ASCII_ALNUM = r"[a-z0-9]"
+WORD_START = rf"(?<!{ASCII_ALNUM})"
+WORD_END = rf"(?!{ASCII_ALNUM})"
+TAG_SEPARATORS = re.compile(r"[\s_–—-]+")
 NEGATION = re.compile(
-    r"(?:\b(?:no|not|without|non|avoid|exclude)\s+"
+    rf"(?:{WORD_START}(?:no|not|without|non|avoid|exclude)\s+"
     r"(?:(?:any|visible|explicit|fully|completely|sexual|oral|anal|bare|exposed)\s+){0,3}"
     r"|(?:不要|没有|沒有|无|無|避免|禁止|不含|非)\s*)$"
 )
-NUDE_COLOR = re.compile(r"\s+(?:colou?r|shade|tone|palette|lipstick|makeup)\b")
-# 口 ends the location and 交 starts the traffic word in phrases like 路口交通灯.
-TRAFFIC_WORD_OVERLAP = re.compile(r"[路入出街巷道岔渡港门門]口交[通警管叉汇匯界]")
+NUDE_COLOR = re.compile(rf"\s+(?:colou?r|shade|tone|palette|lipstick|makeup){WORD_END}")
+# Each pattern starts one character before the candidate, e.g. 路口|交通 or 女性|交谈.
+WORD_OVERLAPS = {
+    "口交": re.compile(r"[路入出街巷道岔渡港门門]口交[通警管叉汇匯界]"),
+    "性交": re.compile(r"[男女]性交[谈談流]"),
+}
 
 
-def normalize(text):
+def normalize(text, *, literal=False):
     text = unicodedata.normalize("NFKC", text).casefold()
-    return re.sub(r"\s+", " ", re.sub(r"[_\-–—]", " ", text)).strip()
+    if not literal:
+        text = TAG_SEPARATORS.sub(" ", text)
+    return text.strip()
 
 
 def find_keywords(positive_prompt, extra_keywords=""):
-    text = normalize(positive_prompt)
-    extras = re.split(r"[,，;；\r\n]+", extra_keywords)
-    keywords = dict.fromkeys(normalize(word) for word in (*DEFAULT_KEYWORDS, *extras))
+    text_by_keyword = dict.fromkeys(DEFAULT_KEYWORDS, normalize(positive_prompt))
+    if extra_keywords:
+        literal_text = normalize(positive_prompt, literal=True)
+        for word in re.split(r"[,，;；\r\n]+", extra_keywords):
+            keyword = normalize(word, literal=True)
+            if keyword:
+                text_by_keyword.setdefault(keyword, literal_text)
+
     matched = []
-    for keyword in keywords:
-        if not keyword:
-            continue
+    for keyword, text in text_by_keyword.items():
         pattern = re.escape(keyword)
-        if re.search(r"[a-z0-9]", keyword):
-            pattern = rf"(?<![a-z0-9]){pattern}(?![a-z0-9])"
+        if re.search(ASCII_ALNUM, keyword):
+            pattern = f"{WORD_START}{pattern}{WORD_END}"
+        overlap = WORD_OVERLAPS.get(keyword)
         for match in re.finditer(pattern, text):
             prefix = text[max(0, match.start() - 64):match.start()]
-            if NEGATION.search(prefix):
+            # Keep non- and no_ negations even when the keyword itself is literal.
+            if NEGATION.search(TAG_SEPARATORS.sub(" ", prefix)):
                 continue
             if keyword == "nude" and NUDE_COLOR.match(text[match.end():]):
                 continue
-            if keyword == "口交" and match.start() > 0 and TRAFFIC_WORD_OVERLAP.match(text, match.start() - 1):
+            if overlap and match.start() > 0 and overlap.match(text, match.start() - 1):
                 continue
             matched.append(keyword)
             break
